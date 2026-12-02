@@ -25,18 +25,15 @@ Track: **Markets and Trading Tools**.
   or percentage that moved since the last check flashes green (up) or red
   (down) and gets an up/down arrow. A pulsing LIVE badge, an "Updated … ago"
   line and a countdown to the next refresh sit in the top bar. The momentum
-  score shows as a coloured bar next to its number.
-- Live ticks for the big coins: Bitcoin, Ethereum, BNB and the other top
-  coins stream their price every second from Binance's free public feed
-  (look for the pulsing green dot next to the name). The rest of the board
-  refreshes on the 15-minute CoinMarketCap cycle. See "How live updates
-  work" and "Data sources, honestly" below.
+  score shows as a coloured bar next to its number. The data behind the page
+  is re-priced from CoinMarketCap every 15 minutes — see "How live updates
+  work" below.
 - A big search bar sits right above the table: type a name or symbol and
   the rows filter as you type, with a count ("X of N tokens") and a ×
   button to clear.
 - One row per token, keyed by CoinMarketCap id. A symbol is not a token:
   BTC is Bitcoin and also a micro-cap, MEME is four different tokens, so
-  the refresh and the live ticks both work by id — otherwise the small
+  the refresh works by id — otherwise the small
   token sharing a symbol would silently get the big token's price.
 - Plain human copy throughout. No financial advice anywhere on the page.
 
@@ -92,23 +89,16 @@ off disk.
 
 ## Data sources, honestly
 
-CoinMarketCap is the data source for this screener: the coin universe,
-the rankings, the momentum score, the market totals and the evidence of
-a real API call all come from the CoinMarketCap Pro API. The Binance
-public websocket stream is only a live-price overlay for the 18 biggest
-coins (BTC, ETH, BNB, XRP, SOL, TRX, HYPE, ZEC, DOGE, LINK, ADA, XLM,
-BCH, NEAR, LTC, UNI, AVAX, WBTC). It moves the price — and the 24-hour
-change — on those rows between CoinMarketCap refreshes. It never changes
-a ranking, a score, or which coins are listed, and Binance data is never
-presented as CoinMarketCap data. The stream needs no key and no account.
-If Binance is unreachable from the visitor's network (some networks block
-it), the page silently keeps showing the CoinMarketCap snapshot numbers —
-nothing breaks and no error is shown.
+CoinMarketCap is the only data source for this screener: the coin universe,
+the rankings, the momentum score, the market totals, the prices and the
+evidence of a real API call all come from the CoinMarketCap Pro API. No
+other market-data provider is used anywhere — the hackathon rules require
+every feature needing live market data to use CoinMarketCap endpoints, and
+this build follows that rule.
 
 ## How live updates work
 
-Three parts. The first two keep the board fresh; the third makes the top
-coins tick:
+Two parts. The page polls, and the data behind it is refreshed on a schedule:
 
 1. **The page polls.** When hosted (GitHub Pages, Netlify, any static host),
    `index.html` re-fetches `data.json` every 60 seconds. If the file changed,
@@ -146,18 +136,6 @@ coins tick:
    the "Updated … ago" line keeps counting up, so it never pretends to be
    fresh when it is not.
 
-3. **The top coins tick live.** When the page is open it also opens a
-   websocket to Binance's free public stream
-   (`wss://data-stream.binance.vision/ws/...`, falling back to
-   `wss://stream.binance.com:9443/ws/...`) and subscribes to the 24-hour
-   ticker for the 18 biggest coins. Each tick updates that row's price
-   (and 24-hour change) in place and flashes green or red, exactly like
-   the 60-second poll does. The socket reconnects on its own if it drops,
-   waiting 2 seconds, then 4, 8 and so on up to 30 seconds, and tries the
-   other host each time. This costs no CoinMarketCap credits at all, which
-   is why the board can feel live every second for the majors while the
-   full ~410-token refresh still runs every 15 minutes.
-
 ## What the API made possible, and where it got in the way
 
 Made possible: one API gives the whole market in a few calls — prices,
@@ -174,19 +152,15 @@ plus the top 100 gainers, top 100 losers and top 50 by volume, merged and
 de-duplicated. The API is snapshot-based — there is no live stream on this
 plan — so the page is only as fresh as the last `fetch.py --refresh` run,
 and the page says so instead of faking a stream. See "How live updates work"
-above for the exact refresh flow and its credit cost. The live ticks for
-the big coins come from Binance's free public websocket instead (see
-"Data sources, honestly"): no key, no credits, but it is a second source,
-so the page labels it as such and keeps the CoinMarketCap snapshot as the
-source of truth for everything else.
+above for the exact refresh flow and its credit cost.
 
 ## Submission checklist
 
 - [x] Public GitHub repo — https://github.com/Goutbtc/cmc-momentum-screener
 - [x] Working demo — https://goutbtc.github.io/cmc-momentum-screener/ (static, no server needed), now with
       live 60-second polling, green/red flash on moves, a LIVE badge, and
-      live per-second price ticks for the 18 biggest coins from Binance's
-      free public stream (CoinMarketCap stays the source for the rankings).
+      a 15-minute CoinMarketCap refresh behind it. All market data is
+      CoinMarketCap only.
 - [x] Endpoints named explicitly — see above.
 - [x] Evidence of a real API call — `fetch.py` plus `evidence/`.
 - [ ] DoraHacks submission — register, link the repo and demo.
