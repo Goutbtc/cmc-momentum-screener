@@ -32,8 +32,12 @@ Track: **Markets and Trading Tools**.
   refreshes on the 15-minute CoinMarketCap cycle. See "How live updates
   work" and "Data sources, honestly" below.
 - A big search bar sits right above the table: type a name or symbol and
-  the rows filter as you type, with a count ("X of 412 tokens") and a ×
+  the rows filter as you type, with a count ("X of N tokens") and a ×
   button to clear.
+- One row per token, keyed by CoinMarketCap id. A symbol is not a token:
+  BTC is Bitcoin and also a micro-cap, MEME is four different tokens, so
+  the refresh and the live ticks both work by id — otherwise the small
+  token sharing a symbol would silently get the big token's price.
 - Plain human copy throughout. No financial advice anywhere on the page.
 
 ## Endpoints used (named explicitly)
@@ -117,18 +121,25 @@ coins tick:
 
 2. **The data has to be refreshed.** The page can only show new numbers
    when `data.json` itself is updated, and that is `fetch.py --refresh`:
-   one cheap call per 100 tokens through `/v1/cryptocurrency/quotes/latest`,
-   about 5 credits for all 412 tokens, and it also refreshes the embedded
-   snapshot in `index.html`. To keep the hosted board lively, re-run it on
-   a schedule — for example every 15 minutes:
+   one cheap call per 100 token ids through `/v1/cryptocurrency/quotes/latest`,
+   about 5 credits for all ~410 tokens, and it also refreshes the embedded
+   snapshot in `index.html`. The refresh works by CoinMarketCap id, never
+   by symbol — several symbols are shared by more than one token, and a
+   by-symbol refresh silently left 29 tokens stale. The market block
+   (totals, dominance) is re-fetched with the refresh only when it is
+   older than 4 hours (one extra credit, about 6 a day), so the page
+   never shows a day-old market cap as "updated just now". To keep the
+   hosted board lively, re-run it on a schedule — for example every
+   15 minutes:
 
    ```cron
    */15 * * * *  cd /path/to/momentum-screener && CMC_API_KEY=your-key python3 fetch.py --refresh
    ```
 
    Honest cost: at 5 credits a refresh, every 15 minutes is 96 refreshes
-   a day, about 480 credits a day, about 14,400 a month — just inside the
-   free plan's 15,000 credits a month. Every 5 minutes is fine for a short
+   a day, about 480 credits a day, about 14,400 a month, plus about
+   180 a month for the market-block refreshes — about 14,580 in total,
+   just inside the free plan's 15,000 credits a month. Every 5 minutes is fine for a short
    demo (about 480 credits for an 8-hour day) but would eat the whole
    month's allowance in roughly 10 days if left running around the clock.
    If the refresh stops, the page keeps showing the last good numbers and
@@ -145,7 +156,7 @@ coins tick:
    waiting 2 seconds, then 4, 8 and so on up to 30 seconds, and tries the
    other host each time. This costs no CoinMarketCap credits at all, which
    is why the board can feel live every second for the majors while the
-   full 412-token refresh still runs every 15 minutes.
+   full ~410-token refresh still runs every 15 minutes.
 
 ## What the API made possible, and where it got in the way
 
@@ -171,9 +182,8 @@ source of truth for everything else.
 
 ## Submission checklist
 
-- [x] Public GitHub repo — to be created (the page, fetch script, data and
-      this README go in as-is).
-- [x] Working demo — `index.html` (static, no server needed), now with
+- [x] Public GitHub repo — https://github.com/Goutbtc/cmc-momentum-screener
+- [x] Working demo — https://goutbtc.github.io/cmc-momentum-screener/ (static, no server needed), now with
       live 60-second polling, green/red flash on moves, a LIVE badge, and
       live per-second price ticks for the 18 biggest coins from Binance's
       free public stream (CoinMarketCap stays the source for the rankings).

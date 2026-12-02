@@ -148,11 +148,11 @@ def write_outputs(payload):
     print("wrote %s (%d tokens)" % (DATA_PATH, len(payload["tokens"])))
 
 
-def full_fetch():
-    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+def fetch_market():
+    """Fetch the global market block (totals, dominance). One credit."""
     market_raw = call("/v1/global-metrics/quotes/latest", {"convert": "USD"})
     mq = market_raw["data"]["quote"]["USD"]
-    market = {
+    return {
         "total_market_cap": mq.get("total_market_cap"),
         "total_volume_24h": mq.get("total_volume_24h"),
         "btc_dominance": market_raw["data"].get("btc_dominance"),
@@ -161,6 +161,14 @@ def full_fetch():
         "total_market_cap_yesterday_change":
             mq.get("total_market_cap_yesterday_percentage_change"),
     }
+
+
+MARKET_MAX_AGE_SECS = 4 * 3600  # market block re-fetched when older than this
+
+
+def full_fetch():
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    market = fetch_market()
     by_id = {}
     for params in (
         {"limit": 200, "convert": "USD", "sort": "market_cap",
@@ -182,6 +190,7 @@ def full_fetch():
         "source": "CoinMarketCap Pro API",
         "endpoints_used": ENDPOINTS_USED,
         "market": market,
+        "market_updated_at": now,
         "tokens": tokens,
     }
     sample = call("/v1/cryptocurrency/listings/latest",
@@ -196,28 +205,71 @@ def full_fetch():
 def refresh():
     with open(DATA_PATH, "r", encoding="utf-8") as f:
         payload = json.load(f)
-    symbols = [t["symbol"] for t in payload["tokens"]]
+    # Defensive dedupe: exactly one row per token id. Older snapshots
+    # carried duplicate rows (identical except for a wrong rank), which
+    # showed the same coin twice in the table, twice in the Trending
+    # Coins card, and inflated every count on the page.
+    seen = set()
+    deduped = []
+    removed = 0
+    for t in payload["tokens"]:
+        if t.get("id") in seen:
+            removed += 1
+            continue
+        seen.add(t.get("id"))
+        deduped.append(t)
+    payload["tokens"] = deduped
+    # Refresh by CoinMarketCap id, never by symbol: several symbols are
+    # shared by more than one token (BTC is Bitcoin and a micro-cap, MEME
+    # is four different tokens), and the symbol lookup only returns the
+    # biggest one — a by-symbol refresh silently left 29 tokens stale and,
+    # worse, used to overwrite the smaller tokens with the big one's
+    # price. Ids are unique, so every token comes back.
+    ids = [t["id"] for t in payload["tokens"]]
     fresh = {}
-    for i in range(0, len(symbols), 100):
-        chunk = symbols[i:i + 100]
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
         resp = call("/v1/cryptocurrency/quotes/latest",
-                    {"symbol": ",".join(chunk), "convert": "USD"})
+                    {"id": ",".join(str(x) for x in chunk), "convert": "USD"})
         for item in resp["data"].values():
-            fresh[item["symbol"]] = item
+            fresh[item["id"]] = item
     updated = 0
+    missing = []
     for token in payload["tokens"]:
-        item = fresh.get(token["symbol"])
+        item = fresh.get(token.get("id"))
         if not item:
+            missing.append(token.get("symbol"))
             continue
         row = token_row(item)
         row["rank"] = token.get("rank")
         token.update(row)
         updated += 1
     payload["tokens"].sort(key=lambda t: t["momentum_score"], reverse=True)
-    payload["generated_at"] = datetime.now(timezone.utc).isoformat().replace(
-        "+00:00", "Z")
+    now = datetime.now(timezone.utc)
+    # The market block (totals, dominance) is not part of the price
+    # refresh, so without this it would go stale while the page still
+    # says "Updated just now". Re-fetch it when it is older than 4
+    # hours: one extra credit, about 6 a day, so the monthly budget
+    # (about 14,400 for the price refreshes) still fits in 15,000.
+    market_at = payload.get("market_updated_at")
+    market_age = None
+    if market_at:
+        try:
+            market_age = (now - datetime.fromisoformat(
+                market_at.replace("Z", "+00:00"))).total_seconds()
+        except ValueError:
+            market_age = None
+    if market_age is None or market_age > MARKET_MAX_AGE_SECS:
+        payload["market"] = fetch_market()
+        payload["market_updated_at"] = now.isoformat().replace("+00:00", "Z")
+        print("market block refreshed")
+    payload["generated_at"] = now.isoformat().replace("+00:00", "Z")
     write_outputs(payload)
-    print("refreshed %d tokens" % updated)
+    print("refreshed %d of %d tokens (removed %d duplicate rows)"
+          % (updated, len(payload["tokens"]), removed))
+    if missing:
+        print("not refreshed (no fresh quote returned): %s"
+              % ", ".join(missing))
 
 
 if __name__ == "__main__":
